@@ -1,95 +1,85 @@
 # Sentinel SOC Lite
 
-Sentinel SOC Lite is a lightweight, rule-based educational Security Operations Centre (SOC) log analyzer. It parses synthetic authentication events, identifies suspicious patterns, assigns severity, and writes JSON and CSV reports. It is not a production SIEM and does not determine that an IP address is malicious.
+A lightweight defensive security analytics project that parses authentication logs, detects suspicious login patterns, and generates investigation-ready JSON and CSV reports. The current `main` implementation is a Python command-line tool. A larger SOC triage-platform upgrade is proposed separately in draft PR #1.
 
-## Problem statement and objectives
+> **Project status:** Working educational CLI on `main`. The API, database, React dashboard, and Docker-based SOC v2 described in PR #1 are proposed changes and must not be treated as merged or validated functionality.
 
-Authentication logs can contain useful signals, but reviewing them manually is time-consuming. This project demonstrates how to validate log records, apply transparent time-window rules, and produce concise investigation leads with Python's standard library.
+## Problem
 
-Objectives:
+Authentication logs contain useful indicators of account abuse, but manual review is slow and inconsistent. Sentinel SOC Lite demonstrates a transparent, reproducible pipeline for validating authentication events, identifying suspicious patterns, assigning severity, and producing evidence for analyst review.
 
-- Parse authentication records safely and report malformed lines without stopping analysis.
-- Detect repeated failed logins, potential brute-force activity, successful logins after repeated failures, and broad username targeting.
-- Produce reproducible, spreadsheet-friendly reports and an understandable CLI summary.
+## What has been accomplished
 
-## Features
+### Current implementation on `main`
 
-- Python 3.10+; no third-party runtime dependencies.
-- Timestamp, status, and IP validation (including IPv4 and IPv6).
-- Rolling per-source-IP detection windows and configurable thresholds in `DetectionConfig`.
-- JSON and CSV reports, including malformed-line details and recommended actions.
-- Synthetic authentication fixtures use documentation/private network addresses only.
+- **Input parsing and validation**
+  - Parses the documented timestamp / username / IP / status log format.
+  - Validates timestamps, IPv4 and IPv6 addresses, and SUCCESS / FAILED status values.
+  - Preserves valid records while recording malformed lines with line numbers and reasons.
+- **Detection rules**
+  - Repeated failures from a source IP.
+  - Brute-force patterns using a configurable time window and threshold.
+  - Successful authentication after repeated recent failures.
+  - Multiple usernames targeted from one source IP.
+  - Severity levels and recommended investigation actions.
+  - Stable alert identifiers derived from alert attributes.
+- **Reporting**
+  - JSON report with log statistics, malformed records, alerts, severity totals, and recommended actions.
+  - CSV export suitable for spreadsheet review.
+  - CLI summary and diagnostic mode.
+- **Engineering structure**
+  - Parser, detector, reporter, utilities, and CLI orchestration are separated into modules.
+  - Unit tests cover parsing, detection, and report generation.
+  - Uses Python standard-library components; no third-party runtime package is required by the current CLI.
 
-## Technologies
-
-Python, `re`, `datetime`, `collections`, `ipaddress`, `json`, `csv`, `argparse`, `logging`, `pathlib`, and `unittest`.
-
-## Architecture and folder structure
-
-- `src/log_parser.py`: validated event and malformed-line parsing.
-- `src/detector.py`: independent detection rules and alert models.
-- `src/reporter.py`: report summary and JSON/CSV serialization.
-- `src/utils.py`: shared timestamp formatting.
-- `src/main.py`: CLI orchestration and user-facing output.
-- `data/`: synthetic valid and malformed authentication samples.
-- `tests/`: standard-library unit tests.
+### Current architecture
 
 ```text
-sentinel-soc-lite/
-├── data/
-│   ├── auth.log
-│   └── sample_malformed.log
-├── reports/
-│   └── .gitkeep
-├── src/
-│   ├── __init__.py
-│   ├── detector.py
-│   ├── log_parser.py
-│   ├── main.py
-│   ├── reporter.py
-│   └── utils.py
-├── tests/
-│   ├── __init__.py
-│   ├── test_detector.py
-│   ├── test_parser.py
-│   └── test_reporter.py
-├── .gitignore
-├── LICENSE
-├── README.md
-└── requirements.txt
+Authentication log
+       |
+       v
+src/log_parser.py  ---> valid events + malformed-line diagnostics
+       |
+       v
+src/detector.py    ---> suspicious activity alerts
+       |
+       v
+src/reporter.py    ---> JSON + CSV reports
+       |
+       v
+src/main.py        ---> CLI summary and exit status
 ```
 
-## Detection rules
+### Detection rules currently documented
 
-| Rule | Condition | Severity |
+| Detection | Current documented condition | Severity |
 |---|---|---|
-| Brute-force pattern | At least 5 failed logins from one IP within 5 minutes | HIGH |
-| Successful login after failures | At least 5 recent failures from one IP, followed by a success from that IP | CRITICAL |
-| Multiple usernames targeted | At least 5 distinct usernames from one IP within 10 minutes | HIGH |
-| Repeated failed logins | 3 or 4 failures from one IP within 5 minutes | MEDIUM |
+| Repeated failures | 3 or 4 failures from one IP within 5 minutes | Medium |
+| Brute-force pattern | At least 5 failures from one IP within 5 minutes | High |
+| Successful login after failures | Success after at least 5 recent failures from the same IP | Critical |
+| Multiple usernames targeted | At least 5 distinct usernames from one IP within 10 minutes | High |
 
-Overlapping lower-severity failure alerts are superseded by a critical success-after-failures alert for the same source and incident window. Alert language describes suspicious activity requiring investigation; it does not assert malicious intent.
+These are heuristic signals for investigation, not proof that an IP address or user is malicious.
 
-## Installation (Windows)
+## Technology stack
 
-Install Python 3.10 or later and ensure the Python launcher (`py`) is available. From the project directory, create and activate a virtual environment:
+- Python 3.10+
+- `ipaddress`, `datetime`, `collections`, `dataclasses`
+- JSON and CSV reporting
+- `argparse` and `logging`
+- `unittest`
+
+## Run locally
+
+### Windows PowerShell
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-There are no required third-party packages. `requirements.txt` is provided for conventional tooling; no package installation is necessary.
-
-## Usage
-
-Analyze the bundled sample (reports default to `reports/`):
-
-```powershell
 py -m src.main --input data/auth.log
 ```
 
-Choose another output directory or include malformed-line diagnostics:
+Choose an output directory or inspect malformed records:
 
 ```powershell
 py -m src.main --input data/auth.log --output reports
@@ -97,56 +87,70 @@ py -m src.main --input data/sample_malformed.log --verbose
 py -m src.main --help
 ```
 
-The CLI exits with status 2 for input/output or permission errors, status 1 for unexpected analysis failures, and status 0 on success. Malformed individual records are counted and skipped without preventing valid records from being analyzed.
-
-Example terminal summary (counts are calculated from the selected input):
-
-```text
-[+] Analysis completed successfully
-
-## LOG STATISTICS
-Total log entries       : 30
-Valid entries           : 30
-Malformed entries       : 0
-Successful logins       : 9
-Failed logins           : 21
-
-## THREAT DETECTION SUMMARY
-Total alerts            : 5
-CRITICAL                : 1
-HIGH                    : 2
-MEDIUM                  : 2
-
-## REPORTS
-JSON Report             : reports\report.json
-CSV Report              : reports\report.csv
-```
-
-## Reports
-
-`reports/report.json` contains generation time, input path, total/valid/malformed counts, success/failure counts, per-severity alert totals, malformed line details, alert objects, and recommended actions. Each alert contains an ID, rule type, source IP, affected usernames, attempt count, timestamp, severity, description, and recommended action.
-
-`reports/report.csv` has the columns `timestamp,alert_id,alert_type,source_ip,username,attempts,severity,description,recommended_action`. CSV headers are still written when there are no alerts. Generated reports are ignored by Git by default.
-
-## Tests
-
-Run the complete test suite from the project directory:
+Run tests:
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-## Limitations
+## Known limitations of the current `main` implementation
 
-- Rules are simple thresholds and can produce false positives; tune them for the environment.
-- Input is limited to the documented single-line event format.
-- No live log collection, threat-intelligence enrichment, persistent storage, dashboard, or automated response is included.
-- Timestamps are interpreted as naive local log times; no timezone normalization is performed.
+- It is a batch-oriented CLI, not a live SIEM or continuously running SOC service.
+- It accepts the documented authentication-log format rather than a broad set of vendor formats.
+- Timestamps are parsed as naive datetimes; timezone normalization and explicit UTC policy are not yet part of the baseline parser.
+- Detection is rule-based and can produce false positives; rules need tuning against representative data.
+- There is no persistent event store, user authentication, analyst case management, or web dashboard on the baseline CLI.
+- There is no threat-intelligence enrichment or automated response.
+- The bundled data is synthetic and does not establish real-world detection performance.
 
-## Future improvements
+## Development roadmap
 
-Potential extensions include additional log formats, timezone-aware parsing, configurable rule settings, alert suppression state, and integration tests using controlled fixtures.
+### P0 — Validate the existing baseline
 
-## Project information
+- [ ] Run the complete unit test suite on a clean Python environment and record the actual result.
+- [ ] Add test coverage for boundary timestamps, out-of-order events, duplicate events, IPv6, empty files, and malformed input.
+- [ ] Define and document the timestamp timezone policy.
+- [ ] Add input-size limits and robust handling for unusually long lines and usernames.
+- [ ] Neutralize spreadsheet formulas in CSV fields before exporting untrusted values.
+- [ ] Add deterministic end-to-end tests that verify the CLI exit codes and report contents.
 
-Sentinel SOC Lite is an educational example for learning Python log parsing and defensive detection concepts. The sample data is synthetic. No personal author details or professional experience are implied.
+### P1 — Complete the proposed SOC v2 (draft PR #1)
+
+- [ ] Review and validate the draft PR before merging; it proposes parser hardening, additional rules, FastAPI, persistence, a React triage dashboard, Docker, and CI.
+- [ ] Execute backend tests and frontend production build; the PR description records that these checks had not yet been run.
+- [ ] Add API authentication and authorization before exposing any endpoint.
+- [ ] Add database migrations, schema constraints, pagination, and retention policies.
+- [ ] Add persistent cross-batch event correlation instead of relying only on an ingestion batch.
+- [ ] Add incident ownership, status history, analyst notes, and evidence references.
+- [ ] Add audit logging for analyst actions and administrative changes.
+
+### P2 — Make it credible as a security engineering project
+
+- [ ] Add parsers for one or two real-world formats such as Linux SSH authentication logs and Windows event exports.
+- [ ] Add a replayable log-ingestion pipeline with bounded queues and backpressure.
+- [ ] Add alert deduplication, suppression, and configurable rule thresholds.
+- [ ] Map detections to relevant MITRE ATT&CK techniques with explicit rationale.
+- [ ] Add integration tests, load tests, and dependency/security scanning in CI.
+- [ ] Add a reproducible Docker Compose setup and deployment guide.
+- [ ] Create a demo dataset with documented expected detections and false-positive cases.
+- [ ] Publish measured results: events processed per second, detection latency, precision, recall, and false-positive rate on a labelled dataset.
+
+## Definition of done for a resume-ready release
+
+- [ ] Clean install and documented one-command local startup.
+- [ ] Automated tests pass in CI.
+- [ ] API and dashboard work end-to-end if SOC v2 is merged.
+- [ ] Authentication, authorization, audit history, and safe defaults are implemented before public deployment.
+- [ ] A short demo shows log ingestion, alert evidence, analyst triage, and report export.
+- [ ] Screenshots, architecture diagram, sample data, and limitations are documented.
+- [ ] README claims match the code on the released branch.
+
+## Resume-ready project description
+
+**Sentinel SOC Lite — Defensive Authentication Log Analysis and SOC Triage Platform**
+
+Built a Python-based authentication log analysis tool that validates security events, detects brute-force and account-targeting patterns using configurable time windows, assigns alert severity, and generates structured JSON/CSV investigation reports. Extend the description with FastAPI, persistence, React, Docker, or ATT&CK only after those components are merged and verified.
+
+## Responsible-use note
+
+This project is for defensive security education and authorized log analysis. Alerts indicate activity that may warrant investigation; they do not establish malicious intent.
