@@ -1,0 +1,5 @@
+.git
+.venv
+frontend
+*.db
+__pycache__
