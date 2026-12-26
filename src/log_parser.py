@@ -34,12 +34,15 @@ def parse_lines(lines: Iterable[str]):
             malformed.append(MalformedLine(number,line[:256],"Username exceeds maximum length")); continue
         try:
             stamp=datetime.strptime(values["timestamp"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        except ValueError:
+            malformed.append(MalformedLine(number,line[:256],f"Invalid timestamp: {values['timestamp']}")); continue
+        try:
             ip=str(ipaddress.ip_address(values["ip"]))
-        except ValueError as exc:
-            malformed.append(MalformedLine(number,line[:256],str(exc))); continue
+        except ValueError:
+            malformed.append(MalformedLine(number,line[:256],f"Invalid IP address: {values['ip'][:64]}")); continue
         status=values["status"].upper()
         if status not in {"SUCCESS","FAILED"}:
-            malformed.append(MalformedLine(number,line[:256],f"Unsupported status: {values['status']}")); continue
+            malformed.append(MalformedLine(number,line[:256],f"Unsupported login status: {values['status'][:64]}")); continue
         events.append(AuthEvent(stamp,values["username"],ip,status))
     return events,malformed
 def parse_log(path: str | Path):

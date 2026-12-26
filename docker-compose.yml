@@ -14,6 +14,7 @@ services:
   api:
     build: .
     environment:
+      SENTINEL_API_KEY: ${SENTINEL_API_KEY:?Set SENTINEL_API_KEY}
       DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
     ports: ["8000:8000"]
     depends_on:
